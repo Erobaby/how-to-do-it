@@ -1,5 +1,6 @@
 use crate::config::Config;
 use crate::models::{AiResponse, CommandCandidate};
+use log::debug;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 
@@ -93,28 +94,27 @@ impl AiClient {
             .map(|c| c.message.content.clone())
             .unwrap_or_default();
 
+        debug!("AI response content: {}", content);
+
+        // Remove <thinking>...</thinking> tags if present
+        let content = strip_thinking_tags(&content);
+
         parse_ai_response(&content)
     }
 }
 
 const SYSTEM_PROMPT: &str = r#"You are a command-line expert assistant. Given a user's natural language description of what they want to do, generate 3 candidate shell commands that accomplish the task.
 
-Output a JSON array with exactly 3 candidates:
-```json
-[
-  {"index": 1, "command": "ls -la", "explanation": "-l shows long format, -a shows hidden files"},
-  {"index": 2, "command": "ls -lah", "explanation": "Same as above plus -h for human-readable sizes"},
-  {"index": 3, "command": "find . -maxdepth 1 -type f", "explanation": "Lists only files in current directory, no subdirs"}
-]
-```
+Output ONLY a valid JSON array, no markdown, no explanation, no text:
+[{"index":1,"command":"ls -la","explanation":"Long format with hidden files"},{"index":2,"command":"ls -lah","explanation":"Human readable sizes"},{"index":3,"command":"find . -maxdepth 1","explanation":"Current directory files only"}]
 
 Rules:
+- Output ONLY valid JSON array, no other text before or after
 - Always provide exactly 3 candidates numbered 1, 2, 3
 - Commands should be practical and commonly available on Linux/macOS
 - Explanations should mention what each flag/argument does
 - Keep commands accurate and safe (no destructive commands by default)
-- If the task could use sudo, mention it in explanation but don't include sudo in the command
-- Response must be valid JSON only, no other text"#;
+- If the task could use sudo, mention it in explanation but don't include sudo in the command"#;
 
 fn build_prompt(query: &str) -> String {
     format!(
@@ -123,19 +123,71 @@ fn build_prompt(query: &str) -> String {
     )
 }
 
-fn parse_ai_response(content: &str) -> anyhow::Result<AiResponse> {
-    // Try to extract JSON from the content (might be wrapped in markdown code blocks)
-    let json_str = content
-        .trim()
-        .trim_start_matches("```json")
-        .trim_start_matches("```")
-        .trim_end_matches("```")
-        .trim();
+fn strip_thinking_tags(content: &str) -> String {
+    let re = regex::Regex::new(r"(?s)<think>.*?</think>").unwrap();
+    re.replace_all(content, "").to_string()
+}
 
-    let candidates: Vec<CommandCandidate> = serde_json::from_str(json_str)
+fn parse_ai_response(content: &str) -> anyhow::Result<AiResponse> {
+    // Try multiple strategies to extract JSON
+    let json_str = extract_json(content)?;
+
+    let candidates: Vec<CommandCandidate> = serde_json::from_str(&json_str)
         .map_err(|e| anyhow::anyhow!("Failed to parse AI response as JSON: {}\nContent: {}", e, content))?;
 
     Ok(AiResponse { candidates })
+}
+
+fn extract_json(content: &str) -> anyhow::Result<String> {
+    let content = content.trim();
+
+    // Strategy 1: Direct parse (already valid JSON)
+    if serde_json::from_str::<serde_json::Value>(content).is_ok() {
+        return Ok(content.to_string());
+    }
+
+    // Strategy 2: Extract from markdown code blocks
+    if let Some(start) = content.find("```json") {
+        let after_marker = &content[start + 7..];
+        if let Some(end) = after_marker.find("```") {
+            let json_str = after_marker[..end].trim();
+            if serde_json::from_str::<serde_json::Value>(json_str).is_ok() {
+                return Ok(json_str.to_string());
+            }
+        }
+    }
+
+    // Strategy 3: Extract from generic code blocks
+    if let Some(start) = content.find("```") {
+        let after_marker = &content[start + 3..];
+        if let Some(end) = after_marker.find("```") {
+            let json_str = after_marker[..end].trim();
+            if serde_json::from_str::<serde_json::Value>(json_str).is_ok() {
+                return Ok(json_str.to_string());
+            }
+        }
+    }
+
+    // Strategy 4: Try to find JSON array pattern
+    if let Some(start) = content.find('[') {
+        let mut depth = 0;
+        for (i, c) in content[start..].chars().enumerate() {
+            match c {
+                '[' | '{' => depth += 1,
+                ']' | '}' => depth -= 1,
+                _ => {}
+            }
+            if depth == 0 {
+                let json_str = &content[start..start + i + 1];
+                if serde_json::from_str::<serde_json::Value>(json_str).is_ok() {
+                    return Ok(json_str.to_string());
+                }
+                break;
+            }
+        }
+    }
+
+    anyhow::bail!("Could not extract valid JSON from response:\n{}", content)
 }
 
 #[cfg(test)]
@@ -144,11 +196,16 @@ mod tests {
 
     #[test]
     fn test_parse_response() {
-        let json = r#"[
+        let json = r#"
+        <think>Thinging Content</think>
+        ```json
+        [
           {"index": 1, "command": "ls -la", "explanation": "Long format with hidden files"},
           {"index": 2, "command": "ls -lah", "explanation": "Human readable sizes"},
           {"index": 3, "command": "find . -maxdepth 1", "explanation": "Current dir only"}
-        ]"#;
+        ]
+        ```
+        "#;
         
         let response = parse_ai_response(json).unwrap();
         assert_eq!(response.candidates.len(), 3);

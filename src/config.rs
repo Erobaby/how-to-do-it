@@ -1,16 +1,17 @@
+use log::info;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-fn get_config_path() -> PathBuf {
+pub fn get_config_path() -> PathBuf {
     dirs::config_dir()
         .unwrap_or_else(|| PathBuf::from("."))
-        .join("how-to-do-it")
+        .join("how")
 }
 
 fn get_data_path() -> PathBuf {
     dirs::data_dir()
         .unwrap_or_else(|| PathBuf::from("."))
-        .join("how-to-do-it")
+        .join("how")
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -70,10 +71,12 @@ impl Config {
             let config_dir = get_config_path();
             std::fs::create_dir_all(&config_dir)?;
             let config_str = toml::to_string_pretty(&config)?;
-            std::fs::write(config_path.join("config.toml"), &config_str)?;
+            std::fs::write(&config_path, &config_str)?;
+            info!("配置文件已创建: {}", config_path.display());
+            info!("请编辑配置文件添加你的 API key。");
             Err(anyhow::anyhow!(
                 "Config file created at {}. Please add your API key.",
-                config_path.join("config.toml").display()
+                config_path.display()
             ))
         }
     }

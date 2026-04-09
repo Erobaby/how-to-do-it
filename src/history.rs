@@ -10,8 +10,8 @@ pub struct History {
 
 impl History {
     pub fn new(config: &Config) -> anyhow::Result<Self> {
-        let db_path = shellexpand::path(&config.cache.db_path)?;
-        let db_path = Path::new(db_path.as_ref());
+        let db_path = shellexpand::full(&config.cache.db_path)?.into_owned();
+        let db_path = Path::new(&db_path);
 
         // Ensure parent directory exists
         if let Some(parent) = db_path.parent() {
@@ -68,7 +68,7 @@ impl History {
                 query_text: row.get(1)?,
                 chosen_command: row.get(2)?,
                 mode: row.get(3)?,
-                created_at: row.get(4)?.to_string(),
+                created_at: row.get::<_, i64>(4)?.to_string(),
             })
         })?;
 

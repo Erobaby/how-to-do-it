@@ -21,7 +21,7 @@
 ## AI 接口
 
 OpenAI API 兼容（base_url 可配置），默认调用 `gpt-4o-mini`。
-API Key 存储在 `~/.config/how-to-do-it/config.toml`。
+API Key 存储在 `~/.config/how/config.toml`。
 
 ## 数据存储
 
@@ -71,7 +71,7 @@ how> q
 
 ## 配置文件
 
-`~/.config/how-to-do-it/config.toml`：
+`~/.config/how/config.toml`：
 
 ```toml
 [ai]
@@ -81,7 +81,7 @@ api_key = "YOUR_API_KEY_HERE"
 
 [cache]
 ttl_hours = 720
-db_path = "~/.local/share/how-to-do-it/cache.db"
+db_path = "~/.local/share/how/cache.db"
 ```
 
 ## 项目结构

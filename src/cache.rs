@@ -1,6 +1,6 @@
 use crate::config::Config;
 use crate::models::CacheEntry;
-use rusqlite::{params, Connection, Result};
+use rusqlite::{params, Connection};
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH, Duration};
@@ -12,8 +12,8 @@ pub struct Cache {
 
 impl Cache {
     pub fn new(config: &Config) -> anyhow::Result<Self> {
-        let db_path = shellexpand::path(&config.cache.db_path)?;
-        let db_path = Path::new(db_path.as_ref());
+        let db_path = shellexpand::full(&config.cache.db_path)?.into_owned();
+        let db_path = Path::new(&db_path);
 
         // Ensure parent directory exists
         if let Some(parent) = db_path.parent() {
@@ -71,7 +71,7 @@ impl Cache {
                 query_text: row.get(2)?,
                 command: row.get(3)?,
                 explanation: row.get(4)?,
-                created_at: row.get(5)?.to_string(),
+                created_at: row.get::<_, i64>(5)?.to_string(),
             }))
         } else {
             Ok(None)

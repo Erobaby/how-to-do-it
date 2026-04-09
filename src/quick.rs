@@ -2,6 +2,7 @@ use crate::ai::AiClient;
 use crate::cache::Cache;
 use crate::history::History;
 use crate::models::CommandCandidate;
+use log::info;
 use sha2::{Sha256, Digest};
 use std::io::{self, Write};
 
@@ -10,15 +11,15 @@ pub async fn run(query: &str, cache: &Cache, history: &History, ai: &AiClient) -
 
     // Try cache first
     if let Some(entry) = cache.get(&query_hash)? {
-        println!("\n[缓存命中]\n");
+        info!("缓存命中");
         println!("{}\n", entry.command);
-        println!("说明：{}\n", entry.explanation);
+        println!("📝 说明：{}\n", entry.explanation);
         history.add(query, Some(&entry.command), "quick")?;
         return Ok(());
     }
 
     // Query AI
-    print!("\n正在查询 AI...\n");
+    info!("正在查询 AI...");
     io::stdout().flush()?;
     
     let response = ai.query(query).await?;
@@ -32,7 +33,7 @@ pub async fn run(query: &str, cache: &Cache, history: &History, ai: &AiClient) -
     }
 
     // Get user selection
-    print!("输入序号选择 (或 Ctrl+C 退出): ");
+    print!("\n👉 输入序号选择 (或 Ctrl+C 退出): ");
     io::stdout().flush()?;
 
     let mut selection = String::new();
@@ -49,16 +50,16 @@ pub async fn run(query: &str, cache: &Cache, history: &History, ai: &AiClient) -
         }
     }
 
-    println!("无效选择。");
+    info!("无效选择。");
     history.add(query, None, "quick")?;
     Ok(())
 }
 
 fn print_candidates(candidates: &[CommandCandidate]) -> io::Result<()> {
-    println!("\n候选命令：\n");
+    println!("\n💡 候选命令：\n");
     for c in candidates {
-        println!("[{}] {}", c.index, c.command);
-        println!("    说明：{}\n", c.explanation);
+        println!("  [{}] {}", c.index, c.command);
+        println!("      📝 说明：{}\n", c.explanation);
     }
     Ok(())
 }
